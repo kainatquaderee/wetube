@@ -280,4 +280,42 @@ class ShortsPrefetchTest {
         // because the setting changed in between.
         assertEquals(prefetchKey("abc", AppSettings()), prefetchKey("abc", AppSettings(showDislikes = false)))
     }
+
+    // ----- a clip the CDN keeps refusing -----------------------------------
+
+    @Test
+    fun `a refused clip is dropped for the next one`() {
+        assertEquals(
+            ExhaustedClipAction.SkipNext,
+            exhaustedClipAction(playing = 1, lastIndex = 3, skipStreak = 0, maxSkipStreak = 4),
+        )
+    }
+
+    @Test
+    fun `a refused clip with nothing after it is reported`() {
+        // The last page has no next clip, so the message is the only honest
+        // answer — skipping would run off the end of the reel.
+        assertEquals(
+            ExhaustedClipAction.Report,
+            exhaustedClipAction(playing = 3, lastIndex = 3, skipStreak = 0, maxSkipStreak = 4),
+        )
+    }
+
+    @Test
+    fun `a run of drops at the cap is reported instead of skipped`() {
+        // Nothing in the reel is playing; skipping on would race through the
+        // whole feed, so the viewer is told.
+        assertEquals(
+            ExhaustedClipAction.Report,
+            exhaustedClipAction(playing = 1, lastIndex = 5, skipStreak = 4, maxSkipStreak = 4),
+        )
+    }
+
+    @Test
+    fun `a run one under the cap still skips`() {
+        assertEquals(
+            ExhaustedClipAction.SkipNext,
+            exhaustedClipAction(playing = 1, lastIndex = 5, skipStreak = 3, maxSkipStreak = 4),
+        )
+    }
 }

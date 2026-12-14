@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -132,6 +133,46 @@ internal fun feedBehindOpened(opened: List<VideoItem>, feed: List<VideoItem>): L
     val already = opened.mapTo(HashSet()) { it.id }
     return opened + feed.filterNot { it.id in already }
 }
+
+/** What to do with a clip whose stream recovery could not make play. */
+internal enum class ExhaustedClipAction {
+
+    /** Drop the clip and let the reel advance to the next one. */
+    SkipNext,
+
+    /** There is no next clip, or too many have been dropped: report instead. */
+    Report,
+}
+
+/**
+ * Whether a clip the CDN keeps refusing is dropped for the next one.
+ *
+ * A refused URL is normally transient and a fresh resolve clears it, but a clip
+ * the media server will not serve at all — a format it answers 403 to no matter
+ * how often it is minted — cannot be made to play. Re-showing it on the message
+ * would strand the viewer on a clip that will never start, so it is dropped and
+ * the reel moves on. Two things stop that:
+ *
+ *  - no next clip: the last page of the reel has nothing to advance to, so the
+ *    message is the only honest answer;
+ *  - a [skipStreak] of [maxSkipStreak] drops in a row: a reel where *nothing*
+ *    plays is not a run of bad clips, so skipping on forever would race through
+ *    the whole feed — the viewer is told instead.
+ *
+ * The streak is a run, not a total: it is cleared the moment a clip reaches
+ * playing, so one bad clip among good ones is skipped rather than written off.
+ */
+internal fun exhaustedClipAction(
+    playing: Int,
+    lastIndex: Int,
+    skipStreak: Int,
+    maxSkipStreak: Int,
+): ExhaustedClipAction =
+    if (skipStreak < maxSkipStreak && playing + 1 <= lastIndex) {
+        ExhaustedClipAction.SkipNext
+    } else {
+        ExhaustedClipAction.Report
+    }
 
 /** What a feed response that has just landed should do to the reel on screen. */
 internal enum class FeedArrival {
@@ -287,6 +328,24 @@ class ShortsViewModel(private val locator: ServiceLocator) : ViewModel() {
      * clip is resolved, so a clip that is merely unplayable cannot loop.
      */
     private var recoveries = 0
+
+    /**
+     * Clips dropped in a row because recovery could not make any of them play.
+     *
+     * Counts a run of failures, not failures overall: it is cleared the moment a
+     * clip actually reaches playing ([clipStarted]), so a reel the CDN is serving
+     * normally keeps skipping past the odd bad clip, while a reel where *nothing*
+     * plays gives up and reports instead of racing through the whole feed.
+     */
+    private var skipStreak = 0
+
+    /**
+     * Bumped when recovery is exhausted and the clip on screen is dropped for the
+     * next one. The screen watches it and advances the pager; a counter, not a
+     * flag, so two drops in a row are each seen.
+     */
+    var skipRequest by mutableIntStateOf(0)
+        private set
 
     /**
      * Clips resolved while the previous one played, keyed by [prefetchKey]. Small
@@ -617,14 +676,48 @@ class ShortsViewModel(private val locator: ServiceLocator) : ViewModel() {
             play(playing, recover = true)
             return
         }
-        state = state.copy(
-            error = "Couldn't keep this clip playing. Swipe to another one, or try again.",
-        )
+        // Recovery is spent. Every retry re-asks the same profile — IOS answers
+        // with the only playable URLs the backend can mint, and ANDROID/VR offer
+        // none — so a clip the CDN keeps refusing cannot be made to play no matter
+        // how often it is resolved. Whether that clip is dropped for the next one,
+        // or reported because there is nowhere to skip to, is decided by
+        // [exhaustedClipAction] on the clip index and the run of drops so far.
+        when (exhaustedClipAction(playing, state.videos.lastIndex, skipStreak, MAX_SKIP_STREAK)) {
+            ExhaustedClipAction.SkipNext -> {
+                skipStreak += 1
+                skipRequest += 1
+                android.util.Log.d("WeTube", "shorts: dropping refused clip ${state.videos[playing].id}")
+            }
+            ExhaustedClipAction.Report -> state = state.copy(
+                error = "Couldn't keep this clip playing. Swipe to another one, or try again.",
+            )
+        }
+    }
+
+    /**
+     * The clip on screen reached playing.
+     *
+     * Ends any run of auto-skips ([skipStreak]): one clip that plays proves the
+     * reel is watchable, so the next refused clip is skipped rather than counted
+     * against a reel that simply has nothing to show.
+     */
+    fun clipStarted() {
+        skipStreak = 0
     }
 
     companion object {
-        /** How many times a refused clip is re-resolved before it is reported. */
-        private const val MAX_PLAYBACK_RECOVERIES = 5
+        /**
+         * How many times a refused clip is re-resolved before it is dropped.
+         *
+         * Low on purpose: a fresh resolve either clears a transient refusal or,
+         * more often, re-mints a URL the CDN refuses again — so a couple of tries
+         * is enough to tell the two apart without stalling the reel for half a
+         * minute on a clip that will never play.
+         */
+        private const val MAX_PLAYBACK_RECOVERIES = 2
+
+        /** Clips dropped in a row before the reel is reported instead of skipped. */
+        private const val MAX_SKIP_STREAK = 4
 
         /** Clips resolved ahead of the swipe, while the one on screen plays. */
         private const val PREFETCH_AHEAD = 2
@@ -770,10 +863,23 @@ fun ShortsScreen(
             // swipe would briefly play a video the viewer cannot see yet.
             LaunchedEffect(pager.settledPage) { viewModel.play(pager.settledPage) }
 
+            // A clip whose streams keep being refused is dropped for the next one
+            // rather than stranding the viewer on the message: the ViewModel bumps
+            // skipRequest and the pager follows it. Settling on the new page runs
+            // play() for it, with a fresh resolve and a fresh recovery budget.
+            LaunchedEffect(viewModel.skipRequest) {
+                if (viewModel.skipRequest == 0) return@LaunchedEffect
+                val next = pager.currentPage + 1
+                if (next < state.videos.size) pager.animateScrollToPage(next)
+            }
+
             DisposableEffect(controller, pager.currentPage) {
                 val player = controller ?: return@DisposableEffect onDispose { }
                 val listener = object : Player.Listener {
                     override fun onPlaybackStateChanged(playbackState: Int) {
+                        // Reaching READY proves this clip plays, which ends any run
+                        // of auto-skips so the reel is not written off for one clip.
+                        if (playbackState == Player.STATE_READY) viewModel.clipStarted()
                         if (playbackState == Player.STATE_ENDED) {
                             val next = pager.currentPage + 1
                             if (next < state.videos.size) {
