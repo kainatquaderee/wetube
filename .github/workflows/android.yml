@@ -20,8 +20,8 @@ env:
   # The APK assertions compare the packaged manifest against these values, so a
   # version bump that misses either file fails the build instead of shipping a
   # mislabelled artifact.
-  WETUBE_VERSION_NAME: "0.3.13"
-  WETUBE_VERSION_CODE: "33"
+  WETUBE_VERSION_NAME: "0.3.14"
+  WETUBE_VERSION_CODE: "34"
 
 jobs:
   android:

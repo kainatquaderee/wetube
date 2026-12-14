@@ -1,7 +1,33 @@
 # Changelog
 
 Notable changes to WeTube, newest first. Grouped as Added, Fixed, Changed and
-Security. This release is 0.3.13 (versionCode 33).
+Security. This release is 0.3.14 (versionCode 34).
+
+
+## 0.3.14 — a clip the CDN will not serve is skipped, not stranded on (2026-12-14)
+
+Some videos are served by a YouTube experiment that binds the media stream to a
+token only the web page can mint, so every URL the app is given is refused with
+403 — the same video plays in a browser and fails here no matter how often it is
+retried. Recovery was right to try, but when it ran out the viewer was left on a
+clip that could never start.
+
+### Fixed
+
+**A refused clip is dropped for the next one instead of ending the reel.** When
+a Short's streams are refused and the bounded re-resolves cannot make it play,
+the clip is now left behind and the reel advances to the next one, so a clip the
+CDN will not serve can no longer strand the viewer on a retry prompt. Two things
+still stop the skip: there is nothing after the last clip (the message is the
+only honest answer there), and a whole run of clips that fail in a row (a reel
+where *nothing* plays is not a run of bad clips, so it is reported instead of
+skipped through). The run is cleared the moment a clip reaches playing, so one
+bad clip among good ones is simply passed.
+
+**Recovery gives up on a clip sooner.** A fresh resolve either clears a transient
+refusal or re-mints a URL the CDN refuses again, so two tries tell the two apart
+without stalling the reel for half a minute on a clip that will never play.
+
 
 
 ## 0.3.13 — a refused stream recovers instead of ending playback (2026-12-14)
