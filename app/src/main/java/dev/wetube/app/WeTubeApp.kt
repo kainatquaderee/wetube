@@ -1,10 +1,12 @@
 package dev.wetube.app
 
 import android.app.Application
+import android.os.Build
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import dev.wetube.app.di.ServiceLocator
 import dev.wetube.app.ui.player.GeckoEngine
+import java.io.File
 
 class WeTubeApp : Application(), ImageLoaderFactory {
 
@@ -22,7 +24,7 @@ class WeTubeApp : Application(), ImageLoaderFactory {
         // a runtime built inside one of those is fatal, and the crash helper
         // refuses outright ("Crash handler service must run in a separate
         // process").
-        if (Application.getProcessName() == packageName) {
+        if (currentProcessName() == packageName) {
             GeckoEngine.warmUp(this)
         }
         locator = ServiceLocator(this)
@@ -47,4 +49,21 @@ class WeTubeApp : Application(), ImageLoaderFactory {
             .okHttpClient { locator.http }
             .crossfade(true)
             .build()
+
+    /**
+     * The name of the process [onCreate] is running in.
+     *
+     * `Application.getProcessName()` only exists from API 28, but the app ships
+     * down to API 26, so older devices read the first entry of the kernel's
+     * per-process command line instead. Both spell the default process
+     * [packageName]; a Gecko content or crash process does not.
+     */
+    private fun currentProcessName(): String? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            Application.getProcessName()
+        } else {
+            runCatching {
+                File("/proc/self/cmdline").readText().substringBefore('\u0000')
+            }.getOrNull()?.takeIf { it.isNotEmpty() }
+        }
 }

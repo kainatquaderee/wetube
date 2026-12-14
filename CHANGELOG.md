@@ -20,6 +20,11 @@ Recovery now asks the full client order again — every call mints fresh URLs, s
 the refused URL is replaced — and the retry budget is five. The dead-end refusal
 message is gone, replaced by a plain retry prompt.
 
+**The app starts on Android 8.0 and 8.1 again.** The process name — read to keep
+the browser engine out of its content and crash processes — came from a call that
+only exists from Android 9, so on Android 8.0 and 8.1 the app failed before the
+first screen. The name now falls back to the kernel's own command line there.
+
 
 ## 0.3.12 — the engine stops taking the app down with it (2026-11-18)
 
