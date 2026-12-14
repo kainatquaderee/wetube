@@ -96,13 +96,13 @@ interface TubeBackend {
     /**
      * One video in full, for the player and the detail sheets.
      *
-     * [fallback] is what *this* resolve should do about the playback fallback
-     * profile, and it is a per-call decision rather than a flag on the transport
-     * because resolves overlap: the Shorts section resolves the clips ahead of
-     * the viewer while the full player recovers from a rejected URL, and a flag
-     * is taken by whichever resolve reaches the transport first. A recovery that
-     * asks for itself ([PlaybackFallback.Force]) cannot be eaten by a prefetch,
-     * and a prefetch ([PlaybackFallback.Never]) cannot inherit one.
+     * [fallback] is what *this* resolve should do about a pending playback
+     * recovery request, and it is a per-call decision rather than a flag on the
+     * transport because resolves overlap: the Shorts section resolves the clips
+     * ahead of the viewer while the full player recovers from a rejected URL, and
+     * a flag is taken by whichever resolve reaches the transport first. A
+     * recovery that asks for itself ([PlaybackFallback.Force]) cannot be eaten by
+     * a prefetch, and a prefetch ([PlaybackFallback.Never]) cannot inherit one.
      */
     suspend fun video(id: String, fallback: PlaybackFallback = PlaybackFallback.Inherit): VideoDetail
 

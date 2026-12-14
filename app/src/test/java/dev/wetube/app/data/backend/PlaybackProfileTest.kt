@@ -1,43 +1,30 @@
 package dev.wetube.app.data.backend
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
  * Pins the profile order playback resolves through.
  *
- * The order is the whole point of the failover: IOS leads for real resolution,
- * and a recovery that just lost an IOS URL must start one step later rather
- * than ask the same client again. These assertions cover both directions and
- * the invariant that a fallback only ever removes the leader.
+ * The order is the whole point of the failover: IOS leads because it is the
+ * only client that currently returns directly playable URLs, and a recovery
+ * from a refused URL asks IOS again (fresh URLs) rather than skipping it.
+ * ANDROID and VR stay behind it as last resorts.
  */
 class PlaybackProfileTest {
 
     @Test
-    fun `the default order leads with ios`() {
+    fun `the order leads with ios and keeps the rest`() {
         assertEquals(
             listOf(PlaybackProfile.IOS, PlaybackProfile.ANDROID, PlaybackProfile.VR),
-            playbackProfileOrder(skipLeading = false),
+            playbackProfileOrder(),
         )
     }
 
     @Test
-    fun `skipping the leader drops ios and keeps the rest`() {
-        assertEquals(
-            listOf(PlaybackProfile.ANDROID, PlaybackProfile.VR),
-            playbackProfileOrder(skipLeading = true),
-        )
-    }
-
-    @Test
-    fun `a fallback never adds a profile`() {
-        val defaultOrder = playbackProfileOrder(skipLeading = false)
-        val fallbackOrder = playbackProfileOrder(skipLeading = true)
-
-        assertTrue(defaultOrder.containsAll(fallbackOrder))
-        assertFalse(fallbackOrder.contains(PlaybackProfile.IOS))
+    fun `ios stays in the order so a recovery can re-resolve through it`() {
+        assertTrue(playbackProfileOrder().contains(PlaybackProfile.IOS))
     }
 
     // ----- who may take an armed fallback -----------------------------------

@@ -792,17 +792,18 @@ class InnerTubeBackend(
      * `IOS` is the source of real resolution: it answers with un-ciphered
      * adaptive URLs for every quality up to 2160p, and those URLs download at
      * full speed (a 77 MB 1080p file end to end) because they carry no
-     * throttling token. `ANDROID` is the safety net: it hands out one
-     * progressive 360p file that always plays, even on a strict network.
-     * `ANDROID_VR` is the last resort for the rare video the other two refuse;
-     * its URLs stop working partway through, so it only helps clips.
+     * throttling token. `ANDROID` and `ANDROID_VR` follow as last resorts, but
+     * today both usually answer with no directly playable URL at all (Android's
+     * adaptive tracks are SABR-only, and VR is bot-challenged), so IOS is
+     * normally the only profile that yields a stream.
      *
-     * A recovery may have just had an IOS URL rejected at playback, so it asks
-     * for a fallback ([fallback] is [PlaybackFallback.Force]): the order then
-     * starts at `ANDROID`, skipping the leader that failed, and the short-lived
-     * memo is bypassed because it is likely to hold exactly the response being
-     * retried. A prefetch passes [PlaybackFallback.Never] and is resolved like any
-     * ordinary call, whatever a recovery asked for in parallel.
+     * A recovery may have just had an IOS URL rejected at playback. Every call
+     * mints fresh URLs, so the recovery asks IOS again rather than skipping it;
+     * what it does change is the short-lived memo, which is bypassed
+     * ([fallback] is [PlaybackFallback.Force]) because it is likely to hold
+     * exactly the refused URL being retried. A prefetch passes
+     * [PlaybackFallback.Never] and is resolved like any ordinary call, whatever
+     * a recovery asked for in parallel.
      *
      * Mobile web and desktop web are not used here: they answer with URLs that
      * need a JavaScript `n` challenge solved, which WeTube does not fake.
@@ -821,10 +822,11 @@ class InnerTubeBackend(
             // argument"), so playback is anonymous even while signed in. The
             // session is still used for feeds and subscriptions.
             //
-            // IOS answers with the resolution ladder; Android is the unbreakable
-            // 360p fallback. Only the VR client wants the desktop signature, and
-            // reading the watch page for it is not free, so that payload is built
-            // only once both of the others come back empty.
+            // IOS answers with the resolution ladder and is normally the only
+            // profile that yields a URL. Android and VR follow for the rare
+            // video IOS refuses; only VR wants the desktop signature, and
+            // reading the watch page for it is not free, so that payload is
+            // built only once the others come back empty.
             var answer: JsonObject? = null
             // A refusal carries YouTube's own explanation in
             // `playabilityStatus.reason` — "Sign in to confirm your age", for
@@ -835,7 +837,7 @@ class InnerTubeBackend(
             // player screen the video is worth reopening in YouTube's own web
             // player.
             var refusal: String? = null
-            for (profile in playbackProfileOrder(skipLeading = plan.fallback)) {
+            for (profile in playbackProfileOrder()) {
                 val attempt = playerFor(profile, id)
                 if (attempt.response != null) {
                     answer = attempt.response

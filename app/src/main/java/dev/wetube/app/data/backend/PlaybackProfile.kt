@@ -5,22 +5,22 @@ package dev.wetube.app.data.backend
  * are tried.
  *
  * `IOS` leads because it answers with plain, un-throttled adaptive URLs for
- * every quality. When a URL it handed out has already been rejected at
- * playback, asking the same client again tends to produce the same rejection,
- * so a recovery drops it and starts from the unbreakable Android fallback,
- * still falling through to VR.
+ * every quality. Each call mints fresh URLs, so a recovery that lost an IOS
+ * stream to a CDN 403 simply asks IOS again rather than dropping it.
+ * `ANDROID` and `VR` follow as last resorts; both currently return no
+ * directly playable URLs for most videos (SABR-only / bot-challenged).
  */
 internal enum class PlaybackProfile { IOS, ANDROID, VR }
 
 /**
- * What one playback resolve should do about the fallback profile.
+ * What one playback resolve should do about a pending recovery request.
  *
  * The answer belongs to the call, not to the transport, because resolves overlap:
  * the Shorts section resolves the clips after the one on screen while the player
- * recovers from a URL the CDN just refused. A transport-wide "fall back next"
+ * recovers from a URL the CDN just refused. A transport-wide "recover next"
  * flag is consumed by whichever resolve reaches it first, so the prefetch can
- * take the recovery meant for the player and then resolve a neighbour through a
- * profile it never asked for.
+ * take the recovery meant for the player and then resolve a neighbour through
+ * a path it never asked for.
  */
 enum class PlaybackFallback {
 
@@ -34,7 +34,10 @@ enum class PlaybackFallback {
      */
     Inherit,
 
-    /** This resolve is the recovery: lead with the fallback profile. */
+    /**
+     * This resolve is the recovery: bypass the short-lived player memo so the
+     * response (and its media URLs) is minted fresh rather than replayed.
+     */
     Force,
 
     /**
@@ -46,8 +49,9 @@ enum class PlaybackFallback {
 
 /**
  * What [request] does to a pending `forcePlaybackFallback()` request: [fallback]
- * says whether this resolve starts from the fallback profile, and [keepArmed]
- * whether the request is still waiting for the resolve that asked for it.
+ * says whether this resolve bypasses the player memo and asks for a fresh
+ * response, and [keepArmed] whether the request is still waiting for the
+ * resolve that asked for it.
  */
 internal data class PlaybackFallbackPlan(val fallback: Boolean, val keepArmed: Boolean)
 
@@ -71,11 +75,9 @@ internal fun playbackFallbackPlan(
 /**
  * The order to try [PlaybackProfile]s in for one resolve.
  *
- * [skipLeading] is what a recovery sets after a stream URL was rejected: it
- * drops `IOS`, whose response was just refused, and starts from `ANDROID`,
- * whose progressive file always plays, falling through to `VR` as the last
- * resort. Skipping only ever removes the leader; a fallback never invents a
- * profile the normal order does not already contain.
+ * IOS always leads because it is the only client that currently returns
+ * directly playable URLs. Each call mints fresh ones, so a recovery from a
+ * CDN 403 simply asks IOS again rather than skipping it. ANDROID and VR
+ * follow as last resorts.
  */
-internal fun playbackProfileOrder(skipLeading: Boolean): List<PlaybackProfile> =
-    if (skipLeading) PlaybackProfile.entries.drop(1) else PlaybackProfile.entries
+internal fun playbackProfileOrder(): List<PlaybackProfile> = PlaybackProfile.entries

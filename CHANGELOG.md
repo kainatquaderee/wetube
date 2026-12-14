@@ -1,7 +1,24 @@
 # Changelog
 
 Notable changes to WeTube, newest first. Grouped as Added, Fixed, Changed and
-Security. This release is 0.3.12 (versionCode 32).
+Security. This release is 0.3.13 (versionCode 33).
+
+
+## 0.3.13 — a refused stream recovers instead of ending playback (2026-12-14)
+
+A stream refused by YouTube's CDN (403) used to end in a dead end. Recovery
+skipped the one client that actually returns playable URLs and fell through to
+clients that return none, so the bounded retries could only fail.
+
+### Fixed
+
+**A refused stream is re-resolved instead of given up on.** When YouTube's CDN
+answered a media URL with 403, recovery skipped the one client that actually
+returns playable URLs (IOS) and fell through to two that return none, so the
+bounded retries ended at "Playback stopped because YouTube refused the stream."
+Recovery now asks the full client order again — every call mints fresh URLs, so
+the refused URL is replaced — and the retry budget is five. The dead-end refusal
+message is gone, replaced by a plain retry prompt.
 
 
 ## 0.3.12 — the engine stops taking the app down with it (2026-11-18)

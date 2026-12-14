@@ -603,8 +603,8 @@ class ShortsViewModel(private val locator: ServiceLocator) : ViewModel() {
      * Handles a playback error on the shared player.
      *
      * A 403 or another IO failure is usually a refused or expired stream URL,
-     * which a fresh resolve through the next playback profile can clear — the
-     * same recovery the full player performs. Only errors a retry cannot fix (a
+     * which a fresh resolve can clear — each call mints new media URLs, the same
+     * recovery the full player performs. Only errors a retry cannot fix (a
      * decode or container failure) go straight to the message. Recovery is
      * bounded so a clip that is genuinely unwatchable cannot loop.
      */
@@ -618,17 +618,13 @@ class ShortsViewModel(private val locator: ServiceLocator) : ViewModel() {
             return
         }
         state = state.copy(
-            error = if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS) {
-                "YouTube refused this clip (403). Swipe to another one."
-            } else {
-                "This clip stopped playing."
-            },
+            error = "Couldn't keep this clip playing. Swipe to another one, or try again.",
         )
     }
 
     companion object {
         /** How many times a refused clip is re-resolved before it is reported. */
-        private const val MAX_PLAYBACK_RECOVERIES = 3
+        private const val MAX_PLAYBACK_RECOVERIES = 5
 
         /** Clips resolved ahead of the swipe, while the one on screen plays. */
         private const val PREFETCH_AHEAD = 2

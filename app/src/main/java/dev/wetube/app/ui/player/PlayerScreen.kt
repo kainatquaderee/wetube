@@ -880,10 +880,10 @@ class PlayerViewModel(
         // A cast failure is the manager's to report; re-resolving into the
         // silent local player would start audio behind a live TV.
         if (locator.output.isRemote) return
-        if (recoveries >= 3) {
+        if (recoveries >= MAX_PLAYBACK_RECOVERIES) {
             state = state.copy(
                 error = state.error
-                    ?: "Playback stopped because YouTube refused the stream. Try again, or pick another video.",
+                    ?: "Couldn't keep this video playing. Check your connection and try again.",
             )
             return
         }
@@ -1331,6 +1331,13 @@ class PlayerViewModel(
          * Long enough to register, far shorter than any real handshake.
          */
         private const val CAST_PREFLIGHT_SPINNER_MS = 700L
+
+        /**
+         * How many times a refused stream is re-resolved before it is reported.
+         * Each attempt mints fresh media URLs, so a handful of tries rides out a
+         * CDN blip; a genuinely dead connection still ends at the message.
+         */
+        private const val MAX_PLAYBACK_RECOVERIES = 5
 
         fun factory(locator: ServiceLocator, videoId: String) = viewModelFactory {
             initializer { PlayerViewModel(locator, videoId) }
